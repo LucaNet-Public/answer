@@ -41,4 +41,4 @@ jobs:
           ./internal/repo/user/ ./internal/service/follow/
           ./internal/service/user_notification_config/ ./internal/service/user_external_login/
           ./internal/repo/user_external_login/ ./internal/controller/ ./internal/router/
-          ./internal/service/object_info/ ./plugin/
+          ./internal/service/object_info/ ./internal/migrations/ ./plugin/
