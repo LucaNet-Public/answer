@@ -238,7 +238,7 @@ const Layout: FC = () => {
           key={userID}
           type={PluginType.Layout}
           request={request}
-          baseUrl={process.env.REACT_APP_BASE_URL || ''}
+          baseUrl={import.meta.env.REACT_APP_BASE_URL || ''}
           userID={userID}
         />
         <ScrollRestoration />

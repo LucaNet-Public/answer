@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"github.com/apache/answer/internal/base/constant"
+	"github.com/apache/answer/internal/base/reason"
 	"github.com/apache/answer/internal/entity"
 	"github.com/apache/answer/internal/schema"
 	answercommon "github.com/apache/answer/internal/service/answer_common"
@@ -37,6 +38,7 @@ import (
 	"github.com/apache/answer/internal/service/role"
 	usercommon "github.com/apache/answer/internal/service/user_common"
 	"github.com/apache/answer/internal/service/vector_sync"
+	answererrors "github.com/segmentfault/pacman/errors"
 	"go.uber.org/mock/gomock"
 )
 
@@ -133,14 +135,17 @@ func TestCommentMentionQueuesEmail(t *testing.T) {
 				want        map[string]string
 				hidden      bool
 				owner       bool
+				moderator   bool
+				wantHidden  bool
 			}{
 				{name: "mention", names: []string{"recipient"}, want: map[string]string{"102": constant.NotificationMentionYou}},
 				{name: "multiple mentions", names: []string{"recipient", "other"}, want: map[string]string{"102": constant.NotificationMentionYou, "106": constant.NotificationMentionYou}},
 				{name: "repeated mention", names: []string{"recipient", "recipient"}, want: map[string]string{"102": constant.NotificationMentionYou}},
 				{name: "self mention", names: []string{"author"}},
 				{name: "unknown and failed lookup", names: []string{"missing", "broken", "recipient"}, want: map[string]string{"102": constant.NotificationMentionYou}},
-				{name: "hidden question", names: []string{"recipient"}, want: map[string]string{"102": constant.NotificationMentionYou}, hidden: true},
-				{name: "hidden question owner", names: []string{"recipient"}, want: map[string]string{"102": constant.NotificationMentionYou}, hidden: true, owner: true},
+				{name: "hidden question blocks an ordinary commenter", names: []string{"recipient"}, hidden: true, wantHidden: true},
+				{name: "hidden question suppresses email to a non-owner", names: []string{"recipient"}, want: map[string]string{"102": constant.NotificationMentionYou}, hidden: true, moderator: true},
+				{name: "hidden question owner", names: []string{"recipient"}, want: map[string]string{"102": constant.NotificationMentionYou}, hidden: true, owner: true, moderator: true},
 				{name: "reply mentioning another person", replyUserID: "105", names: []string{"recipient"}, want: map[string]string{"105": constant.NotificationReplyToYou, "102": constant.NotificationMentionYou}},
 				{name: "reply mentioning its recipient and another person", replyUserID: "105", names: []string{"reply-user", "recipient"}, want: map[string]string{"105": constant.NotificationReplyToYou, "102": constant.NotificationMentionYou}},
 				{name: "reply with repeated and self mentions", replyUserID: "105", names: []string{"recipient", "recipient", "reply-user", "author", "other"}, want: map[string]string{"105": constant.NotificationReplyToYou, "102": constant.NotificationMentionYou, "106": constant.NotificationMentionYou}},
@@ -181,11 +186,22 @@ func TestCommentMentionQueuesEmail(t *testing.T) {
 					reviewer := review.NewReviewService(nil, objects, common, users, mentionQuestionRepo{question: question}, mentionAnswerRepo{answer: answer}, role.NewUserRoleRelService(mentionRoleRepo{}, nil), external, nil, nil, inbox, site, nil, nil)
 					service := &CommentService{commentRepo: mentionCommentRepo{}, commentCommonRepo: mentionReplyComments{userID: tc.replyUserID}, userRepo: users, userCommon: common, objectInfoService: objects, reviewService: reviewer,
 						notificationQueueService: inbox, externalNotificationQueueService: external, activityQueueService: &mentionQueue[*schema.ActivityMsg]{}, eventQueueService: &mentionQueue[*schema.EventMsg]{}, vectorSyncService: &mentionQueue[*vector_sync.Task]{}}
-					req := &schema.AddCommentReq{ObjectID: comment.ObjectID, UserID: "101", MentionUsernameList: tc.names, OriginalText: comment.OriginalText, ParsedText: comment.ParsedText}
+					req := &schema.AddCommentReq{ObjectID: comment.ObjectID, UserID: "101", IsAdminModerator: tc.moderator, MentionUsernameList: tc.names, OriginalText: comment.OriginalText, ParsedText: comment.ParsedText}
 					if tc.replyUserID != "" {
 						req.ReplyCommentID = "10070000000000002"
 					}
-					if _, err := service.AddComment(context.Background(), req); err != nil {
+					_, err := service.AddComment(context.Background(), req)
+					if tc.wantHidden {
+						var visibilityErr *answererrors.Error
+						if !errors.As(err, &visibilityErr) || visibilityErr.Reason != reason.QuestionNotFound {
+							t.Fatalf("expected hidden question to be inaccessible, got %v", err)
+						}
+						if len(inbox.messages) != 0 || len(external.messages) != 0 {
+							t.Fatal("an inaccessible question queued comment notifications")
+						}
+						return
+					}
+					if err != nil {
 						t.Fatal(err)
 					}
 					if len(inbox.messages) != len(tc.want) {

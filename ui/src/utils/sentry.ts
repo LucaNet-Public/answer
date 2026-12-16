@@ -27,18 +27,18 @@ import { loggedUserInfoStore } from '@/stores';
 // image unchanged, so the environment cannot be baked in as well: it is read
 // from the address the page was served from, and any other address -- a local
 // run, a preview -- reports nothing. Source maps are matched by the debug IDs
-// the build injects (config-overrides.js), so no release is needed for them.
+// the build injects (vite.config.mts), so no release is needed for them.
 // See docs/sentry.md in the Lucanet repository.
 export function startSentry() {
-  const dsn = process.env.REACT_APP_SENTRY_DSN;
+  const dsn = import.meta.env.REACT_APP_SENTRY_DSN;
   const { hostname } = window.location;
   if (!dsn || !hostname) {
     return;
   }
   let environment: string | undefined;
-  if (hostname === process.env.REACT_APP_SENTRY_PRODUCTION_HOST) {
+  if (hostname === import.meta.env.REACT_APP_SENTRY_PRODUCTION_HOST) {
     environment = 'production';
-  } else if (hostname === process.env.REACT_APP_SENTRY_STAGING_HOST) {
+  } else if (hostname === import.meta.env.REACT_APP_SENTRY_STAGING_HOST) {
     environment = 'staging';
   }
   if (!environment) {
